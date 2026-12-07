@@ -90,12 +90,13 @@ print(d[v]["x86_64-linux"]["tarball"])')
     ./config.sh --unattended --replace --url "https://github.com/$repo" --token "$token" \
         --name "$(hostname -s)-hive" --labels "$labels" --work _work
     # The runner's PATH: this one (on WSL it has Windows' own, for cargo.exe),
-    # with cargo and zig.
+    # with cargo and zig. run.sh doesn't read .path (only the runner's service
+    # does), so whoever starts it passes it, as Hive's engine does.
     printf '%s\n' "$path" >.path
 
     # Started now too: on a Mac without Hive yet, the first release needs it.
     if ! pgrep -f "$dir/bin/Runner.Listener" >/dev/null; then
-        nohup ./run.sh >>runner.log 2>&1 </dev/null &
+        PATH="$path" nohup ./run.sh >>runner.log 2>&1 </dev/null &
     fi
 
     say ""
