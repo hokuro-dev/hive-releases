@@ -1,0 +1,105 @@
+#!/bin/sh
+# Sets this machine up to build Hive's releases: a self-hosted GitHub Actions
+# runner for hokuro-dev/hive (private), which Hive's engine starts whenever it
+# runs. Once on the Mac, and once inside WSL on the Windows PC:
+#
+#   curl -fsSL https://hive.hokuro.dev/runner | sh
+#
+# Needs the GitHub CLI signed in as an admin of the repository (gh auth login):
+# the runner uses it to publish the releases too.
+set -eu
+
+# Messages in Spanish when the system is, else in English: t english spanish.
+case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
+    es*) es=1 ;;
+    *) es= ;;
+esac
+if [ -z "$es" ] && [ "$(uname -s)" = Darwin ]; then
+    case "$(defaults read -g AppleLanguages 2>/dev/null | sed -n 2p)" in
+        *es*) es=1 ;;
+    esac
+fi
+t() { if [ -n "$es" ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+say() { printf '%s\n' "$*"; }
+die() { say "Hive runner: $*" >&2; exit 1; }
+
+# The whole script is read before anything runs, so a cut download does nothing.
+main() {
+    repo=hokuro-dev/hive
+    dir="$HOME/.local/share/hive/runner"
+    export PATH="$HOME/.cargo/bin:$PATH"
+
+    command -v gh >/dev/null || die "$(t "install the GitHub CLI (https://cli.github.com) and sign in: gh auth login" "instala la CLI de GitHub (https://cli.github.com) e inicia sesión: gh auth login")"
+    gh auth status >/dev/null 2>&1 || die "$(t "sign in to GitHub first: gh auth login" "inicia sesión en GitHub primero: gh auth login")"
+    gh auth setup-git >/dev/null 2>&1 || true
+    command -v git >/dev/null || die "$(t "git is missing." "falta git.")"
+    git config user.email >/dev/null || die "$(t "set your git identity first" "configura primero tu identidad de git") (git config --global user.name / user.email)."
+
+    case "$(uname -s)" in
+        Darwin)
+            [ "$(uname -m)" = arm64 ] || die "$(t "Hive's Mac builds need Apple silicon." "las compilaciones de Mac de Hive necesitan Apple silicon.")"
+            platform=osx-arm64
+            labels=mac
+            if ! xcode-select -p >/dev/null 2>&1; then
+                xcode-select --install || true
+                die "$(t "install Apple's command line tools in the window that opened, then run this again." "instala las herramientas de línea de comandos de Apple en la ventana que se ha abierto y vuelve a ejecutar esto.")"
+            fi
+            ;;
+        Linux)
+            grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null || die "$(t "this is for the Mac, or for WSL on the Windows PC." "esto es para el Mac, o para WSL en el PC con Windows.")"
+            platform=linux-x64
+            labels=wsl
+            command -v cargo.exe >/dev/null ||
+                die "$(t "install Rust on Windows (https://rustup.rs): the Windows app is built with it. Then open a new WSL terminal and run this again." "instala Rust en Windows (https://rustup.rs): la app de Windows se compila con él. Luego abre una terminal de WSL nueva y vuelve a ejecutar esto.")"
+            command -v python3 >/dev/null || die "$(t "python3 is missing" "falta python3") (sudo apt install python3)."
+            ;;
+        *) die "$(t "this is for the Mac, or for WSL on the Windows PC." "esto es para el Mac, o para WSL en el PC con Windows.")" ;;
+    esac
+
+    if ! command -v cargo >/dev/null; then
+        say "$(t "Installing Rust..." "Instalando Rust...")"
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+    fi
+
+    mkdir -p "$dir"
+    path="$HOME/.cargo/bin:$PATH"
+    if [ "$platform" = linux-x64 ]; then
+        # The engine is linked against an old glibc, so it runs on any WSL.
+        tools="$dir/tools"
+        if [ ! -x "$tools/zig/zig" ]; then
+            say "$(t "Installing zig..." "Instalando zig...")"
+            url=$(curl -fsSL https://ziglang.org/download/index.json | python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)
+v = sorted((k for k in d if k != "master"), key=lambda s: [int(x) for x in s.split(".")])[-1]
+print(d[v]["x86_64-linux"]["tarball"])')
+            mkdir -p "$tools/zig"
+            curl -fsSL "$url" | tar -xJ -C "$tools/zig" --strip-components=1
+        fi
+        command -v cargo-zigbuild >/dev/null || cargo install cargo-zigbuild --locked
+        path="$tools/zig:$path"
+    fi
+
+    cd "$dir"
+    if [ ! -x ./config.sh ]; then
+        say "$(t "Downloading the GitHub Actions runner..." "Descargando el runner de GitHub Actions...")"
+        version=$(gh api repos/actions/runner/releases/latest --jq .tag_name | sed 's/^v//')
+        curl -fsSL "https://github.com/actions/runner/releases/download/v$version/actions-runner-$platform-$version.tar.gz" | tar -xz
+    fi
+    token=$(gh api -X POST "repos/$repo/actions/runners/registration-token" --jq .token)
+    ./config.sh --unattended --replace --url "https://github.com/$repo" --token "$token" \
+        --name "$(hostname -s)-hive" --labels "$labels" --work _work
+    # The runner's PATH: this one (on WSL it has Windows' own, for cargo.exe),
+    # with cargo and zig.
+    printf '%s\n' "$path" >.path
+
+    # Started now too: on a Mac without Hive yet, the first release needs it.
+    if ! pgrep -f "$dir/bin/Runner.Listener" >/dev/null; then
+        nohup ./run.sh >>runner.log 2>&1 </dev/null &
+    fi
+
+    say ""
+    say "$(t "Done: the runner is running. After a restart, opening Hive starts it again (or run" "Listo: el runner está en marcha. Tras reiniciar, abrir Hive lo vuelve a arrancar (o ejecuta") $dir/run.sh)."
+}
+
+main "$@"

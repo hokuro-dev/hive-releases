@@ -1,0 +1,94 @@
+#!/bin/sh
+# Installs Hive from its release channel:
+#
+#   curl -fsSL https://hive.hokuro.dev/install | sh
+#
+# On a Mac (Apple silicon): Hive.app in /Applications (or ~/Applications) and
+# the engine in ~/.local/bin/hived. Inside WSL: only the engine, for the
+# Windows app (install.ps1 runs this). From then on, Hive updates itself.
+#
+# HIVE_CHANNEL points it at another channel (a URL, or a folder for tests).
+set -eu
+
+# Messages in Spanish when the system is, else in English: t english spanish.
+case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
+    es*) es=1 ;;
+    *) es= ;;
+esac
+if [ -z "$es" ] && [ "$(uname -s)" = Darwin ]; then
+    case "$(defaults read -g AppleLanguages 2>/dev/null | sed -n 2p)" in
+        *es*) es=1 ;;
+    esac
+fi
+t() { if [ -n "$es" ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+say() { printf '%s\n' "$*"; }
+die() { say "Hive: $*" >&2; exit 1; }
+
+# The whole script is read before anything runs, so a cut download does nothing.
+main() {
+    channel="${HIVE_CHANNEL:-https://github.com/hokuro-dev/hive-releases/releases/latest/download}"
+    case "$channel" in
+        *://*) ;;
+        *) channel="file://$channel" ;;
+    esac
+    os=$(uname -s)
+    arch=$(uname -m)
+    case "$os" in
+        Darwin)
+            [ "$arch" = arm64 ] || die "$(t "Hive needs a Mac with Apple silicon." "Hive necesita un Mac con Apple silicon.")"
+            asset=hive-macos-arm64.tar.gz
+            ;;
+        Linux)
+            grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null ||
+                die "$(t "on Linux, Hive's engine runs only inside WSL, for the Windows app (see https://hive.hokuro.dev)." "en Linux, el motor de Hive solo funciona dentro de WSL, para la app de Windows (mira https://hive.hokuro.dev).")"
+            [ "$arch" = x86_64 ] || die "$(t "Hive's engine for WSL is built for x86_64 only." "El motor de Hive para WSL solo existe para x86_64.")"
+            asset=hived-linux-x64.tar.gz
+            ;;
+        *) die "$(t "Hive runs on macOS and on Windows (see https://hive.hokuro.dev)." "Hive funciona en macOS y en Windows (mira https://hive.hokuro.dev).")" ;;
+    esac
+    for tool in curl tar; do
+        command -v "$tool" >/dev/null || die "$(t "$tool is missing." "falta $tool.")"
+    done
+
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    say "$(t "Downloading Hive..." "Descargando Hive...")"
+    curl -fsSL "$channel/SHA256SUMS" -o "$tmp/SHA256SUMS" || die "$(t "couldn't reach the release channel" "no se pudo llegar al canal de versiones") ($channel)."
+    curl -fSL --progress-bar "$channel/$asset" -o "$tmp/$asset" || die "$(t "couldn't download" "no se pudo descargar") $asset."
+    want=$(awk -v f="$asset" '$2 == f { print $1 }' "$tmp/SHA256SUMS")
+    if command -v sha256sum >/dev/null; then
+        got=$(sha256sum "$tmp/$asset" | awk '{ print $1 }')
+    else
+        got=$(shasum -a 256 "$tmp/$asset" | awk '{ print $1 }')
+    fi
+    [ -n "$want" ] && [ "$want" = "$got" ] || die "$(t "$asset is damaged, try again" "$asset ha llegado dañado, vuelve a intentarlo") (sha256 $got != ${want:-?})."
+    mkdir "$tmp/x"
+    tar -xzf "$tmp/$asset" -C "$tmp/x"
+
+    # A new file each time: macOS refuses to run a program written over in place.
+    mkdir -p "$HOME/.local/bin"
+    cp "$tmp/x/hived" "$HOME/.local/bin/hived.tmp"
+    chmod 755 "$HOME/.local/bin/hived.tmp"
+    mv -f "$HOME/.local/bin/hived.tmp" "$HOME/.local/bin/hived"
+
+    if [ "$os" = Darwin ]; then
+        apps=/Applications
+        [ -w "$apps" ] || apps="$HOME/Applications"
+        mkdir -p "$apps"
+        if [ -e "$apps/Hive.app" ]; then
+            mv "$apps/Hive.app" "$tmp/Hive.app.old"
+        fi
+        mv "$tmp/x/Hive.app" "$apps/Hive.app"
+        say ""
+        say "$(t "Hive is in" "Hive está en") $apps/Hive.app."
+        command -v claude >/dev/null || say "$(t "Missing: Claude Code (https://claude.com/claude-code). Install it and run 'claude' once to sign in." "Falta: Claude Code (https://claude.com/claude-code). Instálalo y ejecuta 'claude' una vez para iniciar sesión.")"
+        command -v git >/dev/null 2>&1 && git --version >/dev/null 2>&1 || say "$(t "Missing: git (xcode-select --install)." "Falta: git (xcode-select --install).")"
+        say "$(t "Open it from Applications, or:" "Ábrelo desde Aplicaciones, o:") open \"$apps/Hive.app\""
+    else
+        say "$(t "Hive's engine is in ~/.local/bin/hived." "El motor de Hive está en ~/.local/bin/hived.")"
+        command -v claude >/dev/null || say "$(t "Missing in WSL: Claude Code (https://claude.com/claude-code). Install it and run 'claude' once to sign in." "Falta en WSL: Claude Code (https://claude.com/claude-code). Instálalo y ejecuta 'claude' una vez para iniciar sesión.")"
+        command -v git >/dev/null || say "$(t "Missing in WSL: git (sudo apt install git)." "Falta en WSL: git (sudo apt install git).")"
+    fi
+}
+
+main "$@"

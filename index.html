@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hive · Hokuro</title>
+<style>
+  :root { color-scheme: dark light; --bg: #14130f; --fg: #ece7da; --muted: #9b958a; --code: #211f19; --accent: #f2b33d; }
+  @media (prefers-color-scheme: light) { :root { --bg: #faf7f0; --fg: #23211c; --muted: #6d675c; --code: #efe9dc; --accent: #b77a07; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 640px; margin: 12vh auto; padding: 0 24px; }
+  h1 { font-size: 40px; margin: 0 0 4px; letter-spacing: -0.02em; }
+  h1 span { color: var(--accent); }
+  p.lead { color: var(--muted); margin: 0 0 40px; }
+  h2 { font-size: 15px; font-weight: 600; margin: 28px 0 8px; }
+  pre { background: var(--code); padding: 14px 16px; border-radius: 10px; overflow-x: auto; margin: 0; }
+  code { font: 14px/1.4 ui-monospace, "SF Mono", "Cascadia Mono", monospace; }
+  .note { color: var(--muted); font-size: 14px; margin-top: 8px; }
+  [lang="es"] { display: none; }
+  html.es [lang="en"] { display: none; }
+  html.es [lang="es"] { display: revert; }
+</style>
+<script>if ((navigator.language || "").toLowerCase().startsWith("es")) document.documentElement.classList.add("es");</script>
+</head>
+<body>
+<main>
+  <h1>Hive <span>·</span> Hokuro</h1>
+  <p class="lead" lang="en">A desktop app to manage Claude Code agents and the tasks they work on.</p>
+  <p class="lead" lang="es">Una app de escritorio para gestionar agentes de Claude Code y las tareas en las que trabajan.</p>
+
+  <h2><span lang="en">macOS (Apple silicon)</span><span lang="es">macOS (Apple silicon)</span></h2>
+  <pre><code>curl -fsSL https://hive.hokuro.dev/install | sh</code></pre>
+
+  <h2>Windows</h2>
+  <pre><code>irm https://hive.hokuro.dev/install.ps1 | iex</code></pre>
+  <p class="note" lang="en">In PowerShell. Hive's engine runs in WSL, which needs a Linux distribution installed.</p>
+  <p class="note" lang="es">En PowerShell. El motor de Hive funciona en WSL, que necesita una distribución de Linux instalada.</p>
+
+  <p class="note" lang="en">You also need <a href="https://claude.com/claude-code">Claude Code</a>, signed in. Hive updates itself from then on.</p>
+  <p class="note" lang="es">También necesitas <a href="https://claude.com/claude-code">Claude Code</a>, con la sesión iniciada. A partir de ahí, Hive se actualiza solo.</p>
+</main>
+</body>
+</html>
